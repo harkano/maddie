@@ -1101,12 +1101,10 @@ async def setup(bot):
                 view = InfluenceView(interaction, char_info)
                 await interaction.response.send_message("Toggle your influence over characters:", view=view, ephemeral=True)
 
-    @bot.tree.command(name="me", description="Retrieve character information via a Dashboard")
-    async def me(interaction: discord.Interaction):
+    async def _send_me_dashboard(interaction: discord.Interaction):
         from playbook_interactions import get_character_ctx
-        logger.info(f"{interaction.guild}|{interaction.user.display_name}|Opened /me dashboard")
         char_info = get_character_ctx(interaction)
-        
+
         if not char_info:
             await interaction.response.send_message("You don't have a character in this channel.", ephemeral=True)
             return
@@ -1121,6 +1119,11 @@ async def setup(bot):
 
         view = MeDashboardView(interaction)
         await interaction.response.send_message(embed=embed, view=view, ephemeral=True)
+
+    @bot.tree.command(name="me", description="Retrieve character information via a Dashboard")
+    async def me(interaction: discord.Interaction):
+        logger.info(f"{interaction.guild}|{interaction.user.display_name}|Opened /me dashboard")
+        await _send_me_dashboard(interaction)
 
     @bot.tree.command(name="stats", description="Bot Admin - Show usage stats across servers")
     async def stats(interaction: discord.Interaction):
@@ -1249,6 +1252,12 @@ async def setup(bot):
             content=f"You spent a Team on [this roll]({message.jump_url})! {result}"
         )
 
+    # Right-click a Message -> "My Dashboard"
+    @bot.tree.context_menu(name="My Dashboard")
+    async def context_my_dashboard(interaction: discord.Interaction, message: discord.Message):
+        logger.info(f"{interaction.guild}|{interaction.user.display_name}|Context Menu: My Dashboard")
+        await _send_me_dashboard(interaction)
+
     # Right-click a User -> "View Character"
     @bot.tree.context_menu(name="View Character")
     async def context_view_character(interaction: discord.Interaction, member: discord.Member):
@@ -1284,8 +1293,12 @@ async def setup(bot):
         
         # Add potential
         embed.add_field(name="Potential", value=f"{char_info.get('potential', 0)}/5", inline=True)
-        
-        await interaction.response.send_message(embed=embed, ephemeral=True)
+
+        if member.id == interaction.user.id:
+            embed.set_footer(text="Use the buttons below to interact with your character sheet.")
+            await interaction.response.send_message(embed=embed, view=MeDashboardView(interaction), ephemeral=True)
+        else:
+            await interaction.response.send_message(embed=embed, ephemeral=True)
 
     # Right-click a User -> "View Influence"
     @bot.tree.context_menu(name="View Influence")
