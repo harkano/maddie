@@ -2,3 +2,6 @@ __pycache__/
 discord.log
 .env
 .gitignore
+maddie_stats.db
+maddie_stats.db-wal
+maddie_stats.db-shm
