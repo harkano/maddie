@@ -23,11 +23,23 @@ def info_from_s3(key, s3_client=None):
             
             # Handle Replicate functionality
             if content.get('replicate_key'):
-                repl_key = content['replicate_key']
-                split_key = key.split("/")
-                
-                # In the old code: key = split_key[0] + "/" + file['Metadata']['replicate'] + "/" + split_key[2]
-                new_key = f"{split_key[0]}/{repl_key}/{split_key[2]}"
+                repl_key = str(content['replicate_key'])
+                if "/" in repl_key:
+                    new_key = repl_key.removeprefix("adventures/")
+                else:
+                    split_key = key.split("/")
+                    if len(split_key) == 2:
+                        new_key = f"{repl_key}/{split_key[1]}"
+                    elif len(split_key) >= 3:
+                        new_key = f"{split_key[0]}/{repl_key}/{split_key[2]}"
+                    else:
+                        new_key = key
+
+                # Ignore self-referential replicate pointers left over from old S3 metadata
+                if new_key == key:
+                    content.pop('replicate_key', None)
+                    return content
+
                 new_file_path = os.path.join(TOP_DIR, f"{new_key}.json")
                 try:
                     with open(new_file_path, "r", encoding="utf-8") as repl_file:
@@ -74,22 +86,26 @@ def get_char_files_from_dir(key, s3_client=None):
                     yield rel_path[:-5]
 
 def upload_to_s3(content, key, s3_client=None):
-    # Take the replicate key from the json, kill it and move it to metadata in old version
-    # Here we just leave it in the JSON content
-    
+    # When saving a loaded replicated character, replicate_key holds the target
+    # path ("<channel_id>/<user_id>"). Write back to that target file without
+    # polluting it with a self-referential replicate_key.
+    # When creating a replica pointer stub, replicate_key is just "<channel_id>",
+    # so it is written directly to `key` with replicate_key preserved.
+    data_to_write = dict(content)
     actual_key = key
-    if content.get('replicate_key'):
-        actual_key = content['replicate_key']
-        # We don't pop it so it saves in the file, simulating metadata
-        
+    repl_key = data_to_write.get('replicate_key')
+    if repl_key and "/" in str(repl_key):
+        actual_key = str(repl_key).removeprefix("adventures/")
+        data_to_write.pop('replicate_key', None)
+
     file_path = os.path.join(TOP_DIR, f"{actual_key}.json")
-    
+
     # Ensure directory exists
     os.makedirs(os.path.dirname(file_path), exist_ok=True)
-    
+
     with open(file_path, "w", encoding="utf-8") as file:
-        json.dump(content, file, indent=4)
-        
+        json.dump(data_to_write, file, indent=4)
+
     logger.info(f'Finished writing to {actual_key}')
 
 def s3_delete(key, s3_client=None):

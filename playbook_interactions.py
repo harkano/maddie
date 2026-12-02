@@ -881,6 +881,13 @@ def apply_lose_influence_advancement(ctx, lang, target_name, add_label_key):
     current_value = labels[add_label_key][VALUE]
     if current_value < MAX_LABEL_VALUE:
         labels[add_label_key][VALUE] = current_value + 1
+
+    upload_to_s3(char_info, key, s3_client)
+
+    char_name = char_info.get('characterName', 'Unknown')
+    player_name = char_info.get('playerName', 'Unknown')
+    add_label_name = get_translation(lang, f'labels.{add_label_key}')
+
     return f"**{char_name}** ({player_name}) removed influence from **{target_name}** and added +1 to **{add_label_name}**."
 
 def apply_add_own_playbook_move(ctx, lang, move_id):

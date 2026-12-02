@@ -320,7 +320,8 @@ async def setup(bot):
                 if move_data:
                     picked = char_move.get('picked', False)
                     status = '\u2705' if picked else '\u2b1c'
-                    label = f"{status} {move_data.get('capital', f'Move {char_move.get('id')}')}"[:100]
+                    move_name = move_data.get('capital', f"Move {char_move.get('id')}")
+                    label = f"{status} {move_name}"[:100]
                     options.append(discord.SelectOption(
                         label=label,
                         value=str(char_move.get('id')),
@@ -693,7 +694,7 @@ async def setup(bot):
             if button_interaction.user.id != self.original_interaction.user.id:
                 await button_interaction.response.send_message('This menu is not for you.', ephemeral=True)
                 return
-            if not self.add_label:
+            if not self.add_label or self.add_label == 'none':
                 await button_interaction.response.send_message('Please select a label to add +1 to.', ephemeral=True)
                 return
 
@@ -762,7 +763,7 @@ async def setup(bot):
             if button_interaction.user.id != self.original_interaction.user.id:
                 await button_interaction.response.send_message('This menu is not for you.', ephemeral=True)
                 return
-            if not self.add_label:
+            if not self.add_label or self.add_label == 'none':
                 await button_interaction.response.send_message('Please select a label to add +1 to.', ephemeral=True)
                 return
 
@@ -809,6 +810,7 @@ async def setup(bot):
 
             if not options:
                 options = [discord.SelectOption(label='No moves available to pick', value='none')]
+            options = options[:25]  # Discord select limit
             select = discord.ui.Select(placeholder='Select a move to add', options=options, custom_id='pick_move', row=0)
             select.callback = self.select_callback
             self.add_item(select)
@@ -877,7 +879,7 @@ async def setup(bot):
                         playbooks.add(pb)
 
                 options = []
-                for pb in sorted(playbooks):
+                for pb in sorted(playbooks)[:24]:  # Limit to 24, leave room for fallback
                     options.append(discord.SelectOption(label=pb.capitalize(), value=pb))
 
                 if not options:
@@ -899,6 +901,7 @@ async def setup(bot):
 
                 if not options:
                     options = [discord.SelectOption(label='No moves available from this playbook', value='none')]
+                options = options[:25]  # Discord select limit
                 select = discord.ui.Select(placeholder=f"Select a move from {self.selected_playbook.capitalize()}", options=options, custom_id='pick_move', row=0)
                 select.callback = self.select_callback
                 self.add_item(select)
@@ -918,6 +921,9 @@ async def setup(bot):
             custom_id = select_interaction.data['custom_id']
             value = select_interaction.data['values'][0]
             if custom_id == 'pick_playbook':
+                if value == 'none':
+                    await select_interaction.response.send_message('No other playbooks available.', ephemeral=True)
+                    return
                 self.selected_playbook = value
             elif custom_id == 'pick_move':
                 self.selected_move = value
@@ -973,6 +979,7 @@ async def setup(bot):
 
             if not options:
                 options = [discord.SelectOption(label='No adult moves available', value='none')]
+            options = options[:25]  # Discord select limit
             select = discord.ui.Select(placeholder='Select an adult move to add', options=options, custom_id='pick_move', row=0)
             select.callback = self.select_callback
             self.add_item(select)
