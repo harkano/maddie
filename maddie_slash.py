@@ -623,7 +623,7 @@ async def setup(bot):
             toggle_result = toggle_advancement_slash(button_interaction, 'en', self.adv_key)
 
             await button_interaction.response.edit_message(content=f"{public_result}\nAdvancement marked as taken.", view=None, embed=None)
-            await button_interaction.followup.send(toggle_result)
+            await button_interaction.followup.send(f"{toggle_result}\n{public_result}")
 
         async def cancel_callback(self, button_interaction: discord.Interaction):
             if button_interaction.user.id != self.original_interaction.user.id:
@@ -704,7 +704,7 @@ async def setup(bot):
             toggle_result = toggle_advancement_slash(button_interaction, 'en', self.adv_key)
 
             await button_interaction.response.edit_message(content=f"{public_result}\nAdvancement marked as taken.", view=None, embed=None)
-            await button_interaction.followup.send(toggle_result)
+            await button_interaction.followup.send(f"{toggle_result}\n{public_result}")
 
         async def cancel_callback(self, button_interaction: discord.Interaction):
             if button_interaction.user.id != self.original_interaction.user.id:
@@ -773,7 +773,7 @@ async def setup(bot):
             toggle_result = toggle_advancement_slash(button_interaction, 'en', self.adv_key)
 
             await button_interaction.response.edit_message(content=f"{public_result}\nAdvancement marked as taken.", view=None, embed=None)
-            await button_interaction.followup.send(toggle_result)
+            await button_interaction.followup.send(f"{toggle_result}\n{public_result}")
 
         async def cancel_callback(self, button_interaction: discord.Interaction):
             if button_interaction.user.id != self.original_interaction.user.id:
@@ -844,7 +844,7 @@ async def setup(bot):
             toggle_result = toggle_advancement_slash(button_interaction, 'en', self.adv_key)
 
             await button_interaction.response.edit_message(content=f"{public_result}\nAdvancement marked as taken.", view=None, embed=None)
-            await button_interaction.followup.send(toggle_result)
+            await button_interaction.followup.send(f"{toggle_result}\n{public_result}")
 
         async def cancel_callback(self, button_interaction: discord.Interaction):
             if button_interaction.user.id != self.original_interaction.user.id:
@@ -943,7 +943,7 @@ async def setup(bot):
             toggle_result = toggle_advancement_slash(button_interaction, 'en', self.adv_key)
 
             await button_interaction.response.edit_message(content=f"{public_result}\nAdvancement marked as taken.", view=None, embed=None)
-            await button_interaction.followup.send(toggle_result)
+            await button_interaction.followup.send(f"{toggle_result}\n{public_result}")
 
         async def cancel_callback(self, button_interaction: discord.Interaction):
             if button_interaction.user.id != self.original_interaction.user.id:
@@ -1013,7 +1013,7 @@ async def setup(bot):
             toggle_result = toggle_advancement_slash(button_interaction, 'en', self.adv_key)
 
             await button_interaction.response.edit_message(content=f"{public_result}\nAdvancement marked as taken.", view=None, embed=None)
-            await button_interaction.followup.send(toggle_result)
+            await button_interaction.followup.send(f"{toggle_result}\n{public_result}")
 
         async def cancel_callback(self, button_interaction: discord.Interaction):
             if button_interaction.user.id != self.original_interaction.user.id:
@@ -1326,7 +1326,7 @@ async def setup(bot):
         if member.id == interaction.user.id:
             from playbook_interactions import mark_potential_slash
             result = mark_potential_slash(interaction, 'en')
-            await interaction.response.send_message(result, ephemeral=True)
+            await interaction.response.send_message(result)
         else:
             await interaction.response.send_message("You can only add potential for your own character. Right-click yourself instead!", ephemeral=True)
 
@@ -1337,7 +1337,7 @@ async def setup(bot):
         if member.id == interaction.user.id:
             from playbook_interactions import remove_potential_slash
             result = remove_potential_slash(interaction, 'en')
-            await interaction.response.send_message(result, ephemeral=True)
+            await interaction.response.send_message(result)
         else:
             await interaction.response.send_message("You can only remove potential for your own character. Right-click yourself instead!", ephemeral=True)
 
@@ -1366,8 +1366,13 @@ async def setup(bot):
                     await select_interaction.response.send_message("This menu is not for you.", ephemeral=True)
                     return
                 from playbook_interactions import lock_label_slash
-                result = lock_label_slash(select_interaction, 'en', select.values[0])
-                await select_interaction.response.send_message(result, ephemeral=True)
+                chosen = select.values[0]
+                result = lock_label_slash(select_interaction, 'en', chosen)
+                if "already" in result.lower() or "sorry" in result.lower():
+                    await select_interaction.response.send_message(result, ephemeral=True)
+                    return
+                await select_interaction.response.edit_message(content=f"Locked **{chosen.capitalize()}**.", view=None)
+                await select_interaction.followup.send(f"**{select_interaction.user.display_name}** locked **{chosen.capitalize()}**.\n{result}")
 
         await interaction.response.send_message("Which label do you want to lock?", view=LockLabelView(interaction), ephemeral=True)
 
