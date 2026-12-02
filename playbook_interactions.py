@@ -536,6 +536,80 @@ def get_conditions(message, lang):
     return format_conditions(char_info[CONDITIONS], lang)
 
 
+def build_character_sheet_embed(char_info, lang='en'):
+    import discord
+    char_name = char_info.get('characterName', 'Unknown')
+    playbook = char_info.get('playbook', 'Unknown').capitalize()
+    player_name = char_info.get('playerName', 'Unknown')
+    replica_note = " (Replica)" if char_info.get('replicate_key') else ""
+
+    embed = discord.Embed(
+        title=f"{char_name}{replica_note}",
+        description=f"A **{playbook}** played by {player_name}",
+        color=0x53B0B9
+    )
+
+    # Labels
+    labels = char_info.get('labels', {})
+    label_lines = []
+    for label_key in ['danger', 'freak', 'superior', 'savior', 'mundane', 'soldier']:
+        if label_key in labels:
+            lbl = labels[label_key]
+            val = lbl.get('value', 0)
+            sign = '+' if isinstance(val, (int, float)) and val >= 0 else ''
+            lock = ' 🔒' if lbl.get('locked', False) else ''
+            label_lines.append(f"**{label_key.capitalize()}:** {sign}{val}{lock}")
+    embed.add_field(
+        name="Labels",
+        value='\n'.join(label_lines) if label_lines else "None",
+        inline=True
+    )
+
+    # Conditions
+    conditions = char_info.get('conditions', {})
+    marked = [f"❌ {name.capitalize()}" for name, is_marked in conditions.items() if is_marked]
+    embed.add_field(
+        name="Conditions",
+        value='\n'.join(marked) if marked else "✅ Clear",
+        inline=True
+    )
+
+    # Potential & Advancements
+    potential = char_info.get('potential', 0)
+    pending = char_info.get('pendingAdvancements', 0)
+    advs = char_info.get(ADVANCEMENT, {})
+    taken_count = sum(
+        1
+        for cat in ('basic', 'advanced')
+        for adv_data in advs.get(cat, {}).values()
+        if adv_data.get(TAKEN, False)
+    )
+    embed.add_field(
+        name="Progress",
+        value=f"**Potential:** {potential}/5\n**Pending Adv.:** {pending}\n**Taken Adv.:** {taken_count}",
+        inline=True
+    )
+
+    # Picked Moves
+    picked_ids = [m.get('id') for m in char_info.get('moves', []) if m.get('picked', False)]
+    if picked_ids:
+        all_moves = get_moves_json_array(lang).get('moves', [])
+        moves_by_id = {m.get('id'): m.get('capital', f"Move {m.get('id')}") for m in all_moves}
+        move_lines = [f"• {moves_by_id.get(mid, f'Move {mid}')}" for mid in picked_ids]
+        moves_text = '\n'.join(move_lines)
+        if len(moves_text) > 1024:
+            moves_text = moves_text[:1020] + "..."
+        embed.add_field(name="Moves", value=moves_text, inline=False)
+
+    # Influence (only if holding influence over anyone)
+    influence_over = char_info.get('influenceOver', [])
+    held = [entry['id'] for entry in influence_over if entry.get('hasInfluence')]
+    if held:
+        embed.add_field(name="Influence Over", value=', '.join(held)[:1024], inline=False)
+
+    return embed
+
+
 def build_labels_embed(char_info):
     import discord
     char_name = char_info.get('characterName', 'Unknown')

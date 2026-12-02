@@ -1031,8 +1031,13 @@ async def setup(bot):
             if interaction.user.id != self.original_interaction.user.id:
                 await interaction.response.send_message("This dashboard is not for you.", ephemeral=True)
                 return
-            from playbook_interactions import print_playbook_slash
-            await interaction.response.send_message(print_playbook_slash(interaction, 'en'), ephemeral=True)
+            from playbook_interactions import get_character_ctx, build_character_sheet_embed
+            char_info = get_character_ctx(interaction)
+            if not char_info:
+                await interaction.response.send_message("You don't have a character in this channel.", ephemeral=True)
+                return
+            embed = build_character_sheet_embed(char_info, 'en')
+            await interaction.response.send_message(embed=embed)
 
         @discord.ui.button(label="Show Labels", style=discord.ButtonStyle.secondary, custom_id="dashboard_labels", row=0)
         async def show_labels(self, interaction: discord.Interaction, _button: discord.ui.Button):
