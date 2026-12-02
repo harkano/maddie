@@ -316,6 +316,8 @@ DASHBOARD_TEMPLATE = """
                 <option value="14">Last 14 days</option>
                 <option value="30" selected>Last 30 days</option>
                 <option value="90">Last 90 days</option>
+                <option value="365">Last 1 year</option>
+                <option value="0">All time</option>
             </select>
             <button id="refreshBtn" class="btn primary">Refresh</button>
             {% if auth_enabled %}
@@ -746,7 +748,8 @@ def api_guilds():
 @require_auth(api=True)
 def api_commands():
     try:
-        days = max(1, min(365, int(request.args.get("days", 30))))
+        raw_days = int(request.args.get("days", 30))
+        days = 0 if raw_days == 0 else max(1, min(3650, raw_days))
     except ValueError:
         days = 30
     try:

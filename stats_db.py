@@ -176,6 +176,19 @@ def sync_guilds_and_channels(guilds, db_path=None):
                     """,
                     channel_rows,
                 )
+            # Backfill guild_id on legacy imported events matching connected server names
+            conn.execute(
+                """
+                UPDATE command_events
+                SET guild_id = (
+                    SELECT g.guild_id FROM guilds g
+                    WHERE g.name = command_events.guild_name
+                    ORDER BY g.active DESC
+                    LIMIT 1
+                )
+                WHERE guild_id IS NULL AND guild_name IS NOT NULL
+                """
+            )
         return len(guild_rows), len(channel_rows)
     except Exception as exc:
         logger.error(f"stats_db.sync_guilds_and_channels error: {exc}")
@@ -556,58 +569,87 @@ def get_guilds_stats(adventures_dir=None, db_path=None) -> list:
 def get_command_stats(days: int = 30, recent_limit: int = 50, db_path=None) -> dict:
     init_db(db_path)
     now = datetime.now(timezone.utc)
-    cutoff = (now - timedelta(days=days)).strftime("%Y-%m-%dT%H:%M:%SZ")
+    use_monthly = days == 0 or days > 90
+    substr_len = 7 if use_monthly else 10
+    cutoff = None if days == 0 else (now - timedelta(days=days)).strftime("%Y-%m-%dT%H:%M:%SZ")
 
     with _connect(db_path) as conn:
-        daily_rows = conn.execute(
-            """
-            SELECT substr(timestamp, 1, 10) AS day, command_type, COUNT(*) AS cnt
-            FROM command_events
-            WHERE timestamp >= ?
-            GROUP BY day, command_type
-            ORDER BY day ASC
-            """,
-            (cutoff,),
-        ).fetchall()
-
-        top_rows = conn.execute(
-            """
-            SELECT command_name, command_type, COUNT(*) AS cnt
-            FROM command_events
-            WHERE timestamp >= ?
-            GROUP BY command_name, command_type
-            ORDER BY cnt DESC
-            LIMIT 20
-            """,
-            (cutoff,),
-        ).fetchall()
+        if cutoff is None:
+            daily_rows = conn.execute(
+                f"""
+                SELECT substr(timestamp, 1, {substr_len}) AS bucket, command_type, COUNT(*) AS cnt
+                FROM command_events
+                GROUP BY bucket, command_type
+                ORDER BY bucket ASC
+                """
+            ).fetchall()
+            top_rows = conn.execute(
+                """
+                SELECT command_name, command_type, COUNT(*) AS cnt
+                FROM command_events
+                GROUP BY command_name, command_type
+                ORDER BY cnt DESC
+                LIMIT 20
+                """
+            ).fetchall()
+        else:
+            daily_rows = conn.execute(
+                f"""
+                SELECT substr(timestamp, 1, {substr_len}) AS bucket, command_type, COUNT(*) AS cnt
+                FROM command_events
+                WHERE timestamp >= ?
+                GROUP BY bucket, command_type
+                ORDER BY bucket ASC
+                """,
+                (cutoff,),
+            ).fetchall()
+            top_rows = conn.execute(
+                """
+                SELECT command_name, command_type, COUNT(*) AS cnt
+                FROM command_events
+                WHERE timestamp >= ?
+                GROUP BY command_name, command_type
+                ORDER BY cnt DESC
+                LIMIT 20
+                """,
+                (cutoff,),
+            ).fetchall()
 
         recent_rows = conn.execute(
             """
             SELECT id, timestamp, command_type, command_name,
                    guild_name, channel_name, user_name, details
             FROM command_events
-            ORDER BY id DESC
+            ORDER BY timestamp DESC, id DESC
             LIMIT ?
             """,
             (recent_limit,),
         ).fetchall()
 
-    # Build continuous date labels for the last N days
+    # Build time-series buckets (continuous days for <=90d, months for 1y/all-time)
     daily_map = {}
-    for offset in range(days - 1, -1, -1):
-        day_str = (now - timedelta(days=offset)).strftime("%Y-%m-%d")
-        daily_map[day_str] = {"slash": 0, "prefix": 0, "component": 0, "modal": 0}
-
-    for r in daily_rows:
-        day_str = r["day"]
-        ctype = r["command_type"]
-        if day_str in daily_map and ctype in daily_map[day_str]:
-            daily_map[day_str][ctype] = r["cnt"]
+    if not use_monthly:
+        for offset in range(days - 1, -1, -1):
+            day_str = (now - timedelta(days=offset)).strftime("%Y-%m-%d")
+            daily_map[day_str] = {"slash": 0, "prefix": 0, "component": 0, "modal": 0}
+        for r in daily_rows:
+            bucket = r["bucket"]
+            ctype = r["command_type"]
+            if bucket in daily_map and ctype in daily_map[bucket]:
+                daily_map[bucket][ctype] = r["cnt"]
+    else:
+        for r in daily_rows:
+            bucket = r["bucket"]
+            ctype = r["command_type"]
+            if bucket not in daily_map:
+                daily_map[bucket] = {"slash": 0, "prefix": 0, "component": 0, "modal": 0}
+            if ctype in daily_map[bucket]:
+                daily_map[bucket][ctype] = r["cnt"]
 
     dates = list(daily_map.keys())
     return {
         "days": days,
+        "granularity": "monthly" if use_monthly else "daily",
         "daily": {
             "dates": dates,
             "slash": [daily_map[d]["slash"] for d in dates],

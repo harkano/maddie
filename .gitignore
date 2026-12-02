@@ -5,3 +5,6 @@ discord.log
 maddie_stats.db
 maddie_stats.db-wal
 maddie_stats.db-shm
+legacy_stats.db
+legacy_stats.db-wal
+legacy_stats.db-shm
