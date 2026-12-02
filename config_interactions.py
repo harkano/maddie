@@ -194,8 +194,8 @@ def add_team(message, _lang, action):
     settings = info_from_s3(settings_key, s3_client)
     if not settings:
         return no_config_file()
-    lang = settings[LANGUAGE]
-    team = settings[TEAM]
+    lang = settings.get(LANGUAGE, 'en')
+    team = settings.get(TEAM, 1)
     if action == 'increase':
         team = team + 1 #increment!
     elif action == 'decrease':
@@ -217,8 +217,8 @@ def team_slash(ctx, lang, action):
         create_settings_ctx(ctx)
         settings = info_from_s3(settings_key, s3_client)
         #return no_config_file()
-    lang = settings[LANGUAGE]
-    team = settings[TEAM]
+    lang = settings.get(LANGUAGE, 'en')
+    team = settings.get(TEAM, 1)
     if action == 'increase':
         team = team + 1 #increment!
     elif action == 'increase_twice':
@@ -238,10 +238,10 @@ def toggle_dice(message, _lang):
     settings_key = get_settings_path(message)
     s3_client = get_s3_client()
     settings = info_from_s3(settings_key, s3_client)
-    lang = settings[LANGUAGE]
     if not settings:
         return no_config_file()
-    dice = settings[DICEDISPLAY]
+    lang = settings.get(LANGUAGE, 'en')
+    dice = settings.get(DICEDISPLAY, True)
     if dice == True:
         dice = False
     elif dice == False:
