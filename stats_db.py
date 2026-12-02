@@ -80,8 +80,29 @@ def init_db(db_path=None):
                 key TEXT PRIMARY KEY,
                 value TEXT
             );
+
+            CREATE TABLE IF NOT EXISTS character_activity (
+                channel_id TEXT NOT NULL,
+                user_id TEXT NOT NULL,
+                interactions INTEGER DEFAULT 0,
+                first_interaction_at TEXT,
+                last_interaction_at TEXT,
+                PRIMARY KEY (channel_id, user_id)
+            );
             """
         )
+        # Backfill character_activity once from existing command_events if empty
+        existing_act = conn.execute("SELECT COUNT(*) FROM character_activity").fetchone()[0]
+        if existing_act == 0:
+            conn.execute(
+                """
+                INSERT INTO character_activity (channel_id, user_id, interactions, first_interaction_at, last_interaction_at)
+                SELECT channel_id, user_id, COUNT(*), MIN(timestamp), MAX(timestamp)
+                FROM command_events
+                WHERE channel_id IS NOT NULL AND user_id IS NOT NULL
+                GROUP BY channel_id, user_id
+                """
+            )
 
 
 def update_bot_status(status_dict: dict, db_path=None):
@@ -115,10 +136,17 @@ def sync_guilds_and_channels(guilds, db_path=None):
                 joined_at = me.joined_at.astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
             guild_rows.append((gid, g.name, getattr(g, "member_count", 0) or 0, joined_at, now))
 
-            for ch in getattr(g, "text_channels", []) or []:
-                channel_rows.append((str(ch.id), gid, g.name, ch.name, now))
-            for th in getattr(g, "threads", []) or []:
-                channel_rows.append((str(th.id), gid, g.name, th.name, now))
+            seen_channels = set()
+            for ch in getattr(g, "channels", None) or getattr(g, "text_channels", None) or []:
+                ch_id = str(ch.id)
+                if ch_id not in seen_channels:
+                    seen_channels.add(ch_id)
+                    channel_rows.append((ch_id, gid, g.name, ch.name, now))
+            for th in getattr(g, "threads", None) or []:
+                th_id = str(th.id)
+                if th_id not in seen_channels:
+                    seen_channels.add(th_id)
+                    channel_rows.append((th_id, gid, g.name, th.name, now))
 
         with _connect(db_path) as conn:
             conn.execute("UPDATE guilds SET active = 0")
@@ -252,6 +280,18 @@ def log_command_event(
                     """,
                     (cid, gid, guild_name, channel_name, now),
                 )
+            if cid and uid:
+                conn.execute(
+                    """
+                    INSERT INTO character_activity (
+                        channel_id, user_id, interactions, first_interaction_at, last_interaction_at
+                    ) VALUES (?, ?, 1, ?, ?)
+                    ON CONFLICT(channel_id, user_id) DO UPDATE SET
+                        interactions = character_activity.interactions + 1,
+                        last_interaction_at = excluded.last_interaction_at
+                    """,
+                    (cid, uid, now, now),
+                )
     except Exception as exc:
         logger.error(f"stats_db.log_command_event error: {exc}")
 
@@ -259,10 +299,11 @@ def log_command_event(
 # --- Read / Analytics Queries (for dashboard & external scripts) ---
 
 
-def _scan_local_characters(adventures_dir=None, channel_lookup=None):
+def _scan_local_characters(adventures_dir=None, channel_lookup=None, activity_lookup=None):
     """Scan local ./adventures/ directory for character sheets."""
     adv_dir = adventures_dir or DEFAULT_ADVENTURES_DIR
     channel_lookup = channel_lookup or {}
+    activity_lookup = activity_lookup or {}
     characters = []
     playbook_counts = Counter()
     guild_char_counts = Counter()
@@ -307,6 +348,9 @@ def _scan_local_characters(adventures_dir=None, channel_lookup=None):
             is_replica = bool(char_info.get("replicate_key")) and "characterName" not in char_info
 
             mtime = datetime.fromtimestamp(os.path.getmtime(file_path), tz=timezone.utc).strftime("%Y-%m-%d %H:%M")
+            act = activity_lookup.get((entry, user_id), {})
+            interactions = act.get("interactions", 0)
+            last_interaction_at = act.get("last_interaction_at") or ""
 
             if is_replica:
                 target_channel = str(char_info.get("replicate_key"))
@@ -320,6 +364,8 @@ def _scan_local_characters(adventures_dir=None, channel_lookup=None):
                         "player_name": "Replica",
                         "character_name": f"Replica -> {target_channel}",
                         "playbook": "Replica",
+                        "interactions": interactions,
+                        "last_interaction_at": last_interaction_at,
                         "potential": 0,
                         "pending_advancements": 0,
                         "conditions_marked": 0,
@@ -347,6 +393,8 @@ def _scan_local_characters(adventures_dir=None, channel_lookup=None):
                     "player_name": char_info.get("playerName") or f"User {user_id}",
                     "character_name": char_info.get("characterName") or "Unknown",
                     "playbook": playbook,
+                    "interactions": interactions,
+                    "last_interaction_at": last_interaction_at,
                     "potential": char_info.get("potential", 0),
                     "pending_advancements": char_info.get("pendingAdvancements", 0),
                     "conditions_marked": conditions_marked,
@@ -373,6 +421,19 @@ def _get_channel_lookup(conn) -> dict:
             "guild_id": row["guild_id"],
             "guild_name": row["guild_name"],
             "name": row["name"],
+        }
+        for row in rows
+    }
+
+
+def _get_character_activity_lookup(conn) -> dict:
+    rows = conn.execute(
+        "SELECT channel_id, user_id, interactions, last_interaction_at FROM character_activity"
+    ).fetchall()
+    return {
+        (row["channel_id"], row["user_id"]): {
+            "interactions": row["interactions"],
+            "last_interaction_at": row["last_interaction_at"] or "",
         }
         for row in rows
     }
@@ -582,7 +643,8 @@ def get_characters_stats(adventures_dir=None, db_path=None) -> dict:
     init_db(db_path)
     with _connect(db_path) as conn:
         channel_lookup = _get_channel_lookup(conn)
-    data = _scan_local_characters(adventures_dir, channel_lookup)
+        activity_lookup = _get_character_activity_lookup(conn)
+    data = _scan_local_characters(adventures_dir, channel_lookup, activity_lookup)
     return {
         "total_characters": len(data["characters"]),
         "active_channels": data["active_channels"],

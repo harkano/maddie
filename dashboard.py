@@ -410,7 +410,7 @@ DASHBOARD_TEMPLATE = """
                 </div>
                 <div style="overflow-x:auto; max-height: 540px; overflow-y:auto;">
                     <table>
-                        <thead><tr><th>Time (UTC)</th><th>Type</th><th>Command</th><th>Server</th><th>User</th><th>Details</th></tr></thead>
+                        <thead><tr><th>Time (UTC)</th><th>Type</th><th>Command</th><th>Server</th><th>Channel</th><th>User</th><th>Details</th></tr></thead>
                         <tbody id="recentFeedBody"></tbody>
                     </table>
                 </div>
@@ -500,10 +500,12 @@ DASHBOARD_TEMPLATE = """
                 { field: 'player_name', headerName: 'Player', filter: true, sortable: true, flex: 1.1 },
                 { field: 'character_name', headerName: 'Character', filter: true, sortable: true, flex: 1.2 },
                 { field: 'playbook', headerName: 'Playbook', filter: true, sortable: true, flex: 1 },
-                { field: 'potential', headerName: 'Potential', filter: 'agNumberColumnFilter', sortable: true, width: 110 },
-                { field: 'pending_advancements', headerName: 'Adv.', filter: 'agNumberColumnFilter', sortable: true, width: 90 },
-                { field: 'conditions_marked', headerName: 'Cond.', filter: 'agNumberColumnFilter', sortable: true, width: 95 },
-                { field: 'last_updated', headerName: 'Updated (UTC)', filter: true, sortable: true, flex: 1.1 },
+                { field: 'interactions', headerName: 'Interactions', filter: 'agNumberColumnFilter', sortable: true, sort: 'desc', width: 125 },
+                { field: 'last_interaction_at', headerName: 'Last Active (UTC)', filter: true, sortable: true, flex: 1.2 },
+                { field: 'potential', headerName: 'Potential', filter: 'agNumberColumnFilter', sortable: true, width: 105 },
+                { field: 'pending_advancements', headerName: 'Adv.', filter: 'agNumberColumnFilter', sortable: true, width: 85 },
+                { field: 'conditions_marked', headerName: 'Cond.', filter: 'agNumberColumnFilter', sortable: true, width: 90 },
+                { field: 'last_updated', headerName: 'Sheet Saved (UTC)', filter: true, sortable: true, flex: 1.1 },
             ],
             defaultColDef: { resizable: true, minWidth: 80 },
             pagination: true,
@@ -532,7 +534,7 @@ DASHBOARD_TEMPLATE = """
         });
         const body = document.getElementById('recentFeedBody');
         if (!filtered.length) {
-            body.innerHTML = '<tr><td colspan="6" style="color:#94a3b8;text-align:center;">No matching events yet.</td></tr>';
+            body.innerHTML = '<tr><td colspan="7" style="color:#94a3b8;text-align:center;">No matching events yet.</td></tr>';
             return;
         }
         body.innerHTML = filtered.map(ev => `
@@ -541,6 +543,7 @@ DASHBOARD_TEMPLATE = """
                 <td>${typePill(ev.command_type)}</td>
                 <td class="mono">${esc(ev.command_name)}</td>
                 <td>${esc(ev.guild_name)}</td>
+                <td class="mono">${ev.channel_name ? '#' + esc(ev.channel_name) : ''}</td>
                 <td>${esc(ev.user_name)}</td>
                 <td class="mono" style="color:#94a3b8; max-width:260px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;" title="${esc(ev.details)}">${esc(ev.details)}</td>
             </tr>
