@@ -24,8 +24,11 @@ load_dotenv()
 TOKEN = os.getenv('DISCORD_TOKEN')
 
 # Enable intents for discord.py 2.0+
+# Note: Verified bots (100+ servers) cannot request privileged message_content
+# unless explicitly approved in the Discord Developer Portal. Slash commands,
+# buttons, DMs, and @mention messages work without it.
 intents = discord.Intents.default()
-intents.message_content = True # Required to read message content for legacy ! commands
+intents.message_content = os.getenv('ENABLE_MESSAGE_CONTENT', '').lower() == 'true'
 
 # We use commands.Bot now, which inherits from discord.Client,
 # so we can use bot.tree.command (Slash commands) seamlessly alongside ! commands.
