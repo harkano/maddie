@@ -24,6 +24,7 @@ import logging
 import os
 import sys
 from concurrent.futures import ThreadPoolExecutor, as_completed
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 import boto3
@@ -72,7 +73,7 @@ def should_skip_key(key: str) -> bool:
     return False
 
 
-def list_json_keys(s3_client, bucket: str, prefix: str):
+def list_json_keys(s3_client, bucket: str, prefix: str, modified_after=None):
     paginator = s3_client.get_paginator("list_objects_v2")
     keys = []
     skipped = 0
@@ -82,6 +83,10 @@ def list_json_keys(s3_client, bucket: str, prefix: str):
             if should_skip_key(key):
                 skipped += 1
                 continue
+            if modified_after is not None:
+                last_mod = obj.get("LastModified")
+                if last_mod is not None and last_mod < modified_after:
+                    continue
             keys.append(key)
     return keys, skipped
 
@@ -145,19 +150,32 @@ def migrate_object(s3_client, bucket: str, key: str, dest_dir: Path, strip_prefi
     }
 
 
-def run_migration(bucket: str, dest_dir: Path, include_playbooks: bool, dry_run: bool, skip_existing: bool, workers: int):
+def run_migration(
+    bucket: str,
+    dest_dir: Path,
+    include_playbooks: bool,
+    dry_run: bool,
+    skip_existing: bool,
+    workers: int,
+    since_hours: float = None,
+):
     s3_client = build_s3_client()
 
+    modified_after = None
+    if since_hours is not None:
+        modified_after = datetime.now(timezone.utc) - timedelta(hours=since_hours)
+        logger.info(f"Incremental mode: only syncing S3 objects modified since {modified_after.strftime('%Y-%m-%d %H:%M:%S UTC')} (last {since_hours:g}h).")
+
     logger.info(f"Scanning s3://{bucket}/adventures/ ...")
-    adv_keys, adv_skipped = list_json_keys(s3_client, bucket, "adventures/")
-    logger.info(f"Found {len(adv_keys)} JSON files under adventures/ (skipped {adv_skipped} non-JSON/log entries).")
+    adv_keys, adv_skipped = list_json_keys(s3_client, bucket, "adventures/", modified_after=modified_after)
+    logger.info(f"Found {len(adv_keys)} matching JSON files under adventures/ (skipped {adv_skipped} non-JSON/log entries).")
 
     pb_keys = []
     pb_skipped = 0
     if include_playbooks:
         logger.info(f"Scanning s3://{bucket}/playbooks/ ...")
-        pb_keys, pb_skipped = list_json_keys(s3_client, bucket, "playbooks/")
-        logger.info(f"Found {len(pb_keys)} JSON files under playbooks/ (skipped {pb_skipped} non-JSON/log entries).")
+        pb_keys, pb_skipped = list_json_keys(s3_client, bucket, "playbooks/", modified_after=modified_after)
+        logger.info(f"Found {len(pb_keys)} matching JSON files under playbooks/ (skipped {pb_skipped} non-JSON/log entries).")
 
     tasks = []
     for k in adv_keys:
@@ -203,6 +221,8 @@ def run_migration(bucket: str, dest_dir: Path, include_playbooks: bool, dry_run:
                 status = result["status"]
                 if status == "ok":
                     ok_count += 1
+                    if len(tasks) <= 50:
+                        logger.info(f"  Synced: {key}")
                     if result.get("replica"):
                         replicas.append(result["replica"])
                     if result.get("cleaned_self_replica"):
@@ -230,7 +250,7 @@ def run_migration(bucket: str, dest_dir: Path, include_playbooks: bool, dry_run:
             logger.info(f"    - {r}")
     logger.info("=" * 60)
 
-    if include_playbooks and not pb_keys:
+    if include_playbooks and not pb_keys and modified_after is None:
         logger.warning(
             "No playbooks/ prefix found in S3. Make sure playbook templates exist in "
             f"{dest_dir / 'playbooks'} (you can copy them from ./playbook_templates if needed)."
@@ -273,6 +293,12 @@ def main():
         help="Scan S3 and report what would be migrated without writing local files",
     )
     parser.add_argument(
+        "--since-hours",
+        type=float,
+        default=None,
+        help="Only download S3 objects modified within the last N hours (e.g., --since-hours 4)",
+    )
+    parser.add_argument(
         "--workers",
         type=int,
         default=8,
@@ -291,6 +317,7 @@ def main():
         dry_run=args.dry_run,
         skip_existing=args.skip_existing,
         workers=max(1, args.workers),
+        since_hours=args.since_hours,
     )
     sys.exit(exit_code)
 
