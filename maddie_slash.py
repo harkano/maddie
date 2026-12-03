@@ -517,6 +517,10 @@ async def setup(bot):
                     view = LoseInfluenceAdvancementView(self.original_interaction, self.char_info, adv_key)
                     await select_interaction.response.send_message('Select a label to add +1 to:', view=view, ephemeral=True)
                     return
+                elif adv_description == 'plusOne':
+                    view = PlusOneTwoLabelsAdvancementView(self.original_interaction, self.char_info, adv_key)
+                    await select_interaction.response.send_message('Select two different labels to add +1 to:', view=view, ephemeral=True)
+                    return
                 elif adv_description == 'moveYouPlaybook':
                     view = AddOwnPlaybookMoveAdvancementView(self.original_interaction, self.char_info, adv_key)
                     await select_interaction.response.send_message('Select a move from your playbook to add:', view=view, ephemeral=True)
@@ -770,6 +774,99 @@ async def setup(bot):
             from playbook_interactions import apply_rearrange_advancement, toggle_advancement_slash
 
             public_result = apply_rearrange_advancement(button_interaction, 'en', self.add_label)
+            toggle_result = toggle_advancement_slash(button_interaction, 'en', self.adv_key)
+
+            await button_interaction.response.edit_message(content=f"{public_result}\nAdvancement marked as taken.", view=None, embed=None)
+            await button_interaction.followup.send(f"{toggle_result}\n{public_result}")
+
+        async def cancel_callback(self, button_interaction: discord.Interaction):
+            if button_interaction.user.id != self.original_interaction.user.id:
+                await button_interaction.response.send_message('This menu is not for you.', ephemeral=True)
+                return
+            await button_interaction.response.edit_message(content='Advancement cancelled.', view=None, embed=None)
+
+    class PlusOneTwoLabelsAdvancementView(discord.ui.View):
+        def __init__(self, original_interaction, char_info, adv_key):
+            super().__init__()
+            self.original_interaction = original_interaction
+            self.char_info = char_info
+            self.adv_key = adv_key
+            self.label1 = None
+            self.label2 = None
+            self._rebuild_view()
+
+        def _build_label_options(self, selected_key):
+            labels = self.char_info.get('labels', {})
+            label_order = ['danger', 'freak', 'superior', 'savior', 'mundane', 'soldier']
+            options = []
+            for label_key in label_order:
+                if label_key in labels:
+                    value = labels[label_key].get('value', 0)
+                    if value < 3:
+                        options.append(discord.SelectOption(
+                            label=f"{label_key.capitalize()} (current: {value})",
+                            value=label_key,
+                            default=(selected_key == label_key),
+                        ))
+            if not options:
+                options = [discord.SelectOption(label='No labels can be increased', value='none')]
+            return options
+
+        def _rebuild_view(self):
+            self.clear_items()
+            select1 = discord.ui.Select(
+                placeholder='First label for +1',
+                options=self._build_label_options(self.label1),
+                custom_id='plus_one_label_1',
+                row=0,
+            )
+            select1.callback = self.select_callback
+            self.add_item(select1)
+
+            select2 = discord.ui.Select(
+                placeholder='Second label for +1',
+                options=self._build_label_options(self.label2),
+                custom_id='plus_one_label_2',
+                row=1,
+            )
+            select2.callback = self.select_callback
+            self.add_item(select2)
+
+            confirm_btn = discord.ui.Button(label='Confirm', style=discord.ButtonStyle.primary, custom_id='confirm', row=2)
+            confirm_btn.callback = self.confirm_callback
+            self.add_item(confirm_btn)
+
+            cancel_btn = discord.ui.Button(label='Cancel', style=discord.ButtonStyle.secondary, custom_id='cancel', row=2)
+            cancel_btn.callback = self.cancel_callback
+            self.add_item(cancel_btn)
+
+        async def select_callback(self, select_interaction: discord.Interaction):
+            if select_interaction.user.id != self.original_interaction.user.id:
+                await select_interaction.response.send_message('This menu is not for you.', ephemeral=True)
+                return
+            custom_id = select_interaction.data['custom_id']
+            value = select_interaction.data['values'][0]
+            if custom_id == 'plus_one_label_1':
+                self.label1 = value
+            elif custom_id == 'plus_one_label_2':
+                self.label2 = value
+            self._rebuild_view()
+            await select_interaction.response.edit_message(view=self)
+
+        async def confirm_callback(self, button_interaction: discord.Interaction):
+            if button_interaction.user.id != self.original_interaction.user.id:
+                await button_interaction.response.send_message('This menu is not for you.', ephemeral=True)
+                return
+            if not self.label1 or self.label1 == 'none' or not self.label2 or self.label2 == 'none':
+                await button_interaction.response.send_message('Please select two labels to add +1 to.', ephemeral=True)
+                return
+            if self.label1 == self.label2:
+                await button_interaction.response.send_message('Please select two different labels.', ephemeral=True)
+                return
+
+            from playbook_interactions import apply_plus_one_two_labels_advancement, toggle_advancement_slash
+
+            public_result = apply_plus_one_two_labels_advancement(button_interaction, 'en', self.label1, self.label2)
             toggle_result = toggle_advancement_slash(button_interaction, 'en', self.adv_key)
 
             await button_interaction.response.edit_message(content=f"{public_result}\nAdvancement marked as taken.", view=None, embed=None)

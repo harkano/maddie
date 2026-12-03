@@ -865,7 +865,7 @@ def get_advancement_description(char_info, advance_key):
 
 def is_special_advancement(description):
     """Check if an advancement requires special handling."""
-    return description in ['lock', 'rearrange', 'loseInfluence', 'lockSoldier', 'moveYouPlaybook', 'moveOtherPlaybook', 'adult']
+    return description in ['lock', 'rearrange', 'loseInfluence', 'lockSoldier', 'plusOne', 'moveYouPlaybook', 'moveOtherPlaybook', 'adult']
 
 def apply_lock_advancement(ctx, lang, lock_label_key, add_label_key):
     """Apply the lock advancement: lock one label, add +1 to another."""
@@ -963,6 +963,39 @@ def apply_lose_influence_advancement(ctx, lang, target_name, add_label_key):
     add_label_name = get_translation(lang, f'labels.{add_label_key}')
 
     return f"**{char_name}** ({player_name}) removed influence from **{target_name}** and added +1 to **{add_label_name}**."
+
+def apply_plus_one_two_labels_advancement(ctx, lang, label1_key, label2_key):
+    """Apply the 'Add +1 to any two Labels' advancement (e.g. Delinquent)."""
+    key = get_key_from_ctx(ctx)
+    s3_client = get_s3_client()
+    char_info = info_from_s3(key, s3_client)
+    if not char_info:
+        return "I'm sorry but it appears you have no character created"
+
+    if label1_key == label2_key:
+        return "You must select two different labels."
+
+    labels = char_info.get(LABELS, {})
+    if label1_key not in labels or label2_key not in labels:
+        return "Invalid label selection."
+
+    from constants import MAX_LABEL_VALUE
+    for lbl_key in (label1_key, label2_key):
+        if labels[lbl_key][VALUE] >= MAX_LABEL_VALUE:
+            lbl_name = get_translation(lang, f'labels.{lbl_key}').capitalize()
+            return f"**{lbl_name}** is already at the maximum value (+{MAX_LABEL_VALUE})."
+
+    labels[label1_key][VALUE] += 1
+    labels[label2_key][VALUE] += 1
+
+    upload_to_s3(char_info, key, s3_client)
+
+    char_name = char_info.get('characterName', 'Unknown')
+    player_name = char_info.get('playerName', 'Unknown')
+    lbl1_name = get_translation(lang, f'labels.{label1_key}').capitalize()
+    lbl2_name = get_translation(lang, f'labels.{label2_key}').capitalize()
+
+    return f"**{char_name}** ({player_name}) added +1 to **{lbl1_name}** and **{lbl2_name}**."
 
 def apply_add_own_playbook_move(ctx, lang, move_id):
     """Apply the 'take another move from your playbook' advancement."""
