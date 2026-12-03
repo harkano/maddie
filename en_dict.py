@@ -326,7 +326,13 @@ en = {
       "civilian": "Retire From A.E.G.I.S. to a civilian life or join the upper echelons of A.E.G.I.S. as a Senior Director",
       "future": "Return to the future and accept its new form, or jump to a different point in the past to begin your mission anew",
       "depart": "Depart for reaches unknown, never to return",
-      "mask": "Take The Mask and a secret identity from the Janus playbook"
+      "mask": "Take The Mask and a secret identity from the Janus playbook",
+      "burn": "Get burn and three flares (from the Nova's playbook)",
+      "bond": "Take a bond move from your playbook",
+      "distinction": "Take a distinction move from your playbook",
+      "newForm": "Unlock a new Witch form",
+      "oae": "Unlock your Once an Episode",
+      "oaeAgain": "Unlock your Once an Episode after it's been used once"
     },
     "beacon": {
       "drives": "drives",

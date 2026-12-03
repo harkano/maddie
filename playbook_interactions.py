@@ -784,7 +784,7 @@ def build_advancements_embed(char_info):
         for adv_key, adv_data in basic.items():
             taken = adv_data.get(TAKEN, False)
             description = adv_data.get(DESCRIPTION, '')
-            adv_text = get_translation(lang, f'playbooks.advances.{description}') if description else adv_key
+            adv_text = (get_translation(lang, f'playbooks.advances.{description}') if description else None) or adv_key
             status = '✅' if taken else '⬜'
             lines.append(f"{status} {adv_text}")
 
@@ -794,7 +794,7 @@ def build_advancements_embed(char_info):
         for adv_key, adv_data in advanced.items():
             taken = adv_data.get(TAKEN, False)
             description = adv_data.get(DESCRIPTION, '')
-            adv_text = get_translation(lang, f'playbooks.advances.{description}') if description else adv_key
+            adv_text = (get_translation(lang, f'playbooks.advances.{description}') if description else None) or adv_key
             status = '✅' if taken else '⬜'
             lines.append(f"{status} {adv_text}")
 
@@ -840,7 +840,7 @@ def toggle_advancement_slash(ctx, lang, advance_key):
     upload_to_s3(char_info, key, s3_client)
 
     description = adv_data.get(DESCRIPTION, '')
-    adv_text = get_translation(lang, f'playbooks.advances.{description}') if description else advance_key
+    adv_text = (get_translation(lang, f'playbooks.advances.{description}') if description else None) or advance_key
     char_name = char_info.get('characterName', 'Unknown')
     player_name = char_info.get('playerName', 'Unknown')
     status = "taken" if new_taken else "marked available"
@@ -865,7 +865,21 @@ def get_advancement_description(char_info, advance_key):
 
 def is_special_advancement(description):
     """Check if an advancement requires special handling."""
-    return description in ['lock', 'rearrange', 'loseInfluence', 'lockSoldier', 'plusOne', 'moveYouPlaybook', 'moveOtherPlaybook', 'adult']
+    return description in [
+        'lock',
+        'rearrange',
+        'loseInfluence',
+        'lockSoldier',
+        'plusOne',
+        'mentorLabel',
+        'maskLabel',
+        'moreRoles',
+        'flares',
+        'resources',
+        'moveYouPlaybook',
+        'moveOtherPlaybook',
+        'adult',
+    ]
 
 def apply_lock_advancement(ctx, lang, lock_label_key, add_label_key):
     """Apply the lock advancement: lock one label, add +1 to another."""
@@ -996,6 +1010,152 @@ def apply_plus_one_two_labels_advancement(ctx, lang, label1_key, label2_key):
     lbl2_name = get_translation(lang, f'labels.{label2_key}').capitalize()
 
     return f"**{char_name}** ({player_name}) added +1 to **{lbl1_name}** and **{lbl2_name}**."
+
+def apply_lock_soldier_advancement(ctx, lang, add_label_key):
+    """Apply the Soldier advancement: lock Soldier and add +1 to a chosen label."""
+    key = get_key_from_ctx(ctx)
+    s3_client = get_s3_client()
+    char_info = info_from_s3(key, s3_client)
+    if not char_info:
+        return "I'm sorry but it appears you have no character created"
+
+    labels = char_info.get(LABELS, {})
+    if add_label_key not in labels:
+        return "Invalid label selection."
+
+    if 'soldier' in labels:
+        labels['soldier'][LOCKED] = True
+
+    from constants import MAX_LABEL_VALUE
+    current_value = labels[add_label_key][VALUE]
+    if current_value < MAX_LABEL_VALUE:
+        labels[add_label_key][VALUE] = current_value + 1
+
+    upload_to_s3(char_info, key, s3_client)
+
+    char_name = char_info.get('characterName', 'Unknown')
+    player_name = char_info.get('playerName', 'Unknown')
+    add_label_name = get_translation(lang, f'labels.{add_label_key}').capitalize()
+    return f"**{char_name}** ({player_name}) locked **Soldier** and added +1 to **{add_label_name}**."
+
+
+def apply_mentor_label_advancement(ctx, lang, label_key):
+    """Apply the Protégé advancement: add +2 to the Label your mentor embodies or denies."""
+    key = get_key_from_ctx(ctx)
+    s3_client = get_s3_client()
+    char_info = info_from_s3(key, s3_client)
+    if not char_info:
+        return "I'm sorry but it appears you have no character created"
+
+    labels = char_info.get(LABELS, {})
+    if label_key not in labels:
+        return "Invalid label selection."
+
+    from constants import MAX_LABEL_VALUE
+    current_value = labels[label_key][VALUE]
+    if current_value > MAX_LABEL_VALUE - 2:
+        lbl_name = get_translation(lang, f'labels.{label_key}').capitalize()
+        return f"**{lbl_name}** (currently {current_value}) must be +1 or less to receive +2."
+
+    labels[label_key][VALUE] = current_value + 2
+    upload_to_s3(char_info, key, s3_client)
+
+    char_name = char_info.get('characterName', 'Unknown')
+    player_name = char_info.get('playerName', 'Unknown')
+    lbl_name = get_translation(lang, f'labels.{label_key}').capitalize()
+    return f"**{char_name}** ({player_name}) added +2 to **{lbl_name}** (mentor label)."
+
+
+def apply_mask_label_advancement(ctx, lang, label_key):
+    """Apply the Janus advancement: change your mask's Label and add +1 to it."""
+    key = get_key_from_ctx(ctx)
+    s3_client = get_s3_client()
+    char_info = info_from_s3(key, s3_client)
+    if not char_info:
+        return "I'm sorry but it appears you have no character created"
+
+    labels = char_info.get(LABELS, {})
+    if label_key not in labels:
+        return "Invalid label selection."
+
+    from constants import MAX_LABEL_VALUE
+    current_value = labels[label_key][VALUE]
+    if current_value < MAX_LABEL_VALUE:
+        labels[label_key][VALUE] = current_value + 1
+    char_info['maskLabel'] = label_key
+
+    upload_to_s3(char_info, key, s3_client)
+
+    char_name = char_info.get('characterName', 'Unknown')
+    player_name = char_info.get('playerName', 'Unknown')
+    lbl_name = get_translation(lang, f'labels.{label_key}').capitalize()
+    return f"**{char_name}** ({player_name}) changed their mask's Label to **{lbl_name}** and added +1 to it."
+
+
+def apply_more_roles_advancement(ctx, lang, selected_roles):
+    """Apply the Bull advancement: unlock additional Bull's Heart roles."""
+    key = get_key_from_ctx(ctx)
+    s3_client = get_s3_client()
+    char_info = info_from_s3(key, s3_client)
+    if not char_info:
+        return "I'm sorry but it appears you have no character created"
+
+    roles_dict = char_info.setdefault('heart', {}).setdefault('roles', {})
+    titles = get_translation(lang, 'playbooks.bull.roles.titles') or {}
+    added_names = []
+    for r in selected_roles:
+        roles_dict[r] = True
+        added_names.append(titles.get(r, r.capitalize()))
+
+    upload_to_s3(char_info, key, s3_client)
+
+    char_name = char_info.get('characterName', 'Unknown')
+    player_name = char_info.get('playerName', 'Unknown')
+    return f"**{char_name}** ({player_name}) unlocked Bull's Heart roles: **{', '.join(added_names)}**."
+
+
+def apply_flares_advancement(ctx, lang, selected_flares):
+    """Apply the Nova advancement: unlock new flares."""
+    key = get_key_from_ctx(ctx)
+    s3_client = get_s3_client()
+    char_info = info_from_s3(key, s3_client)
+    if not char_info:
+        return "I'm sorry but it appears you have no character created"
+
+    flares_dict = char_info.setdefault('flares', {})
+    names = get_translation(lang, 'playbooks.nova.names') or {}
+    added_names = []
+    for f in selected_flares:
+        flares_dict[f] = True
+        added_names.append(names.get(f, f.capitalize()))
+
+    upload_to_s3(char_info, key, s3_client)
+
+    char_name = char_info.get('characterName', 'Unknown')
+    player_name = char_info.get('playerName', 'Unknown')
+    return f"**{char_name}** ({player_name}) unlocked Nova flares: **{', '.join(added_names)}**."
+
+
+def apply_resources_advancement(ctx, lang, selected_resources):
+    """Apply the Protégé advancement: add mentor resources."""
+    key = get_key_from_ctx(ctx)
+    s3_client = get_s3_client()
+    char_info = info_from_s3(key, s3_client)
+    if not char_info:
+        return "I'm sorry but it appears you have no character created"
+
+    resources_dict = char_info.setdefault('mentor', {}).setdefault('resources', {})
+    names = get_translation(lang, 'playbooks.protege.resources') or {}
+    added_names = []
+    for res in selected_resources:
+        resources_dict[res] = True
+        added_names.append(names.get(res, res.capitalize()))
+
+    upload_to_s3(char_info, key, s3_client)
+
+    char_name = char_info.get('characterName', 'Unknown')
+    player_name = char_info.get('playerName', 'Unknown')
+    return f"**{char_name}** ({player_name}) added mentor resources: **{', '.join(added_names)}**."
 
 def apply_add_own_playbook_move(ctx, lang, move_id):
     """Apply the 'take another move from your playbook' advancement."""

@@ -468,7 +468,7 @@ async def setup(bot):
                 for adv_key, adv_data in adv_list.items():
                     taken = adv_data.get('taken', False)
                     description = adv_data.get('description', '')
-                    adv_text = get_translation('en', f'playbooks.advances.{description}') if description else adv_key
+                    adv_text = (get_translation('en', f'playbooks.advances.{description}') if description else None) or adv_key
                     label = f"{'✅' if taken else '⬜'} {adv_text}"[:100]
                     options.append(discord.SelectOption(
                         label=label,
@@ -505,9 +505,21 @@ async def setup(bot):
 
             # If it's a special advancement being taken (not untaken), spawn special UI
             if not is_taken and adv_description and is_special_advancement(adv_description):
-                if adv_description == 'lock' or adv_description == 'lockSoldier':
+                if adv_description == 'lock':
                     view = LockLabelAdvancementView(self.original_interaction, self.char_info, adv_key)
                     await select_interaction.response.send_message('Select a label to lock and a label to add +1 to:', view=view, ephemeral=True)
+                    return
+                elif adv_description == 'lockSoldier':
+                    view = SingleLabelAdvancementView(self.original_interaction, self.char_info, adv_key, 'lockSoldier')
+                    await select_interaction.response.send_message('Your **Soldier** label will be locked. Select a label to add +1 to:', view=view, ephemeral=True)
+                    return
+                elif adv_description == 'mentorLabel':
+                    view = SingleLabelAdvancementView(self.original_interaction, self.char_info, adv_key, 'mentorLabel')
+                    await select_interaction.response.send_message('Select the Label your mentor embodies or denies to add +2 to (must be +1 or lower):', view=view, ephemeral=True)
+                    return
+                elif adv_description == 'maskLabel':
+                    view = SingleLabelAdvancementView(self.original_interaction, self.char_info, adv_key, 'maskLabel')
+                    await select_interaction.response.send_message("Select your new mask's Label (it will also receive +1):", view=view, ephemeral=True)
                     return
                 elif adv_description == 'rearrange':
                     view = RearrangeLabelsAdvancementView(self.original_interaction, self.char_info, adv_key)
@@ -520,6 +532,18 @@ async def setup(bot):
                 elif adv_description == 'plusOne':
                     view = PlusOneTwoLabelsAdvancementView(self.original_interaction, self.char_info, adv_key)
                     await select_interaction.response.send_message('Select two different labels to add +1 to:', view=view, ephemeral=True)
+                    return
+                elif adv_description == 'moreRoles':
+                    view = MultiPickPlaybookFeatureView(self.original_interaction, self.char_info, adv_key, 'moreRoles')
+                    await select_interaction.response.send_message("Choose up to 2 new roles for The Bull's Heart:", view=view, ephemeral=True)
+                    return
+                elif adv_description == 'flares':
+                    view = MultiPickPlaybookFeatureView(self.original_interaction, self.char_info, adv_key, 'flares')
+                    await select_interaction.response.send_message('Choose up to 3 new Nova flares to unlock:', view=view, ephemeral=True)
+                    return
+                elif adv_description == 'resources':
+                    view = MultiPickPlaybookFeatureView(self.original_interaction, self.char_info, adv_key, 'resources')
+                    await select_interaction.response.send_message('Choose up to 4 new resources from your mentor:', view=view, ephemeral=True)
                     return
                 elif adv_description == 'moveYouPlaybook':
                     view = AddOwnPlaybookMoveAdvancementView(self.original_interaction, self.char_info, adv_key)
@@ -867,6 +891,199 @@ async def setup(bot):
             from playbook_interactions import apply_plus_one_two_labels_advancement, toggle_advancement_slash
 
             public_result = apply_plus_one_two_labels_advancement(button_interaction, 'en', self.label1, self.label2)
+            toggle_result = toggle_advancement_slash(button_interaction, 'en', self.adv_key)
+
+            await button_interaction.response.edit_message(content=f"{public_result}\nAdvancement marked as taken.", view=None, embed=None)
+            await button_interaction.followup.send(f"{toggle_result}\n{public_result}")
+
+        async def cancel_callback(self, button_interaction: discord.Interaction):
+            if button_interaction.user.id != self.original_interaction.user.id:
+                await button_interaction.response.send_message('This menu is not for you.', ephemeral=True)
+                return
+            await button_interaction.response.edit_message(content='Advancement cancelled.', view=None, embed=None)
+
+    class SingleLabelAdvancementView(discord.ui.View):
+        def __init__(self, original_interaction, char_info, adv_key, mode):
+            super().__init__()
+            self.original_interaction = original_interaction
+            self.char_info = char_info
+            self.adv_key = adv_key
+            self.mode = mode  # 'lockSoldier', 'mentorLabel', 'maskLabel'
+            self.selected_label = None
+            self._rebuild_view()
+
+        def _rebuild_view(self):
+            self.clear_items()
+            labels = self.char_info.get('labels', {})
+            label_order = ['danger', 'freak', 'superior', 'savior', 'mundane', 'soldier']
+            max_allowed = 1 if self.mode == 'mentorLabel' else 2
+            current_mask = self.char_info.get('maskLabel', '') if self.mode == 'maskLabel' else ''
+
+            options = []
+            for label_key in label_order:
+                if label_key in labels:
+                    if current_mask and label_key == current_mask:
+                        continue
+                    value = labels[label_key].get('value', 0)
+                    if value <= max_allowed:
+                        options.append(discord.SelectOption(
+                            label=f"{label_key.capitalize()} (current: {value})",
+                            value=label_key,
+                            default=(self.selected_label == label_key),
+                        ))
+
+            placeholders = {
+                'lockSoldier': 'Label for +1 (Soldier will be locked)',
+                'mentorLabel': 'Mentor label for +2',
+                'maskLabel': 'New mask Label (+1)',
+            }
+            if not options:
+                options = [discord.SelectOption(label='No eligible labels available', value='none')]
+
+            select = discord.ui.Select(
+                placeholder=placeholders.get(self.mode, 'Select a label'),
+                options=options,
+                custom_id=f'single_label_{self.mode}',
+                row=0,
+            )
+            select.callback = self.select_callback
+            self.add_item(select)
+
+            confirm_btn = discord.ui.Button(label='Confirm', style=discord.ButtonStyle.primary, custom_id='confirm', row=1)
+            confirm_btn.callback = self.confirm_callback
+            self.add_item(confirm_btn)
+
+            cancel_btn = discord.ui.Button(label='Cancel', style=discord.ButtonStyle.secondary, custom_id='cancel', row=1)
+            cancel_btn.callback = self.cancel_callback
+            self.add_item(cancel_btn)
+
+        async def select_callback(self, select_interaction: discord.Interaction):
+            if select_interaction.user.id != self.original_interaction.user.id:
+                await select_interaction.response.send_message('This menu is not for you.', ephemeral=True)
+                return
+            self.selected_label = select_interaction.data['values'][0]
+            self._rebuild_view()
+            await select_interaction.response.edit_message(view=self)
+
+        async def confirm_callback(self, button_interaction: discord.Interaction):
+            if button_interaction.user.id != self.original_interaction.user.id:
+                await button_interaction.response.send_message('This menu is not for you.', ephemeral=True)
+                return
+            if not self.selected_label or self.selected_label == 'none':
+                await button_interaction.response.send_message('Please select a label.', ephemeral=True)
+                return
+
+            from playbook_interactions import (
+                apply_lock_soldier_advancement,
+                apply_mentor_label_advancement,
+                apply_mask_label_advancement,
+                toggle_advancement_slash,
+            )
+            appliers = {
+                'lockSoldier': apply_lock_soldier_advancement,
+                'mentorLabel': apply_mentor_label_advancement,
+                'maskLabel': apply_mask_label_advancement,
+            }
+            public_result = appliers[self.mode](button_interaction, 'en', self.selected_label)
+            toggle_result = toggle_advancement_slash(button_interaction, 'en', self.adv_key)
+
+            await button_interaction.response.edit_message(content=f"{public_result}\nAdvancement marked as taken.", view=None, embed=None)
+            await button_interaction.followup.send(f"{toggle_result}\n{public_result}")
+
+        async def cancel_callback(self, button_interaction: discord.Interaction):
+            if button_interaction.user.id != self.original_interaction.user.id:
+                await button_interaction.response.send_message('This menu is not for you.', ephemeral=True)
+                return
+            await button_interaction.response.edit_message(content='Advancement cancelled.', view=None, embed=None)
+
+    class MultiPickPlaybookFeatureView(discord.ui.View):
+        def __init__(self, original_interaction, char_info, adv_key, mode):
+            super().__init__()
+            self.original_interaction = original_interaction
+            self.char_info = char_info
+            self.adv_key = adv_key
+            self.mode = mode  # 'moreRoles', 'flares', 'resources'
+            self.selected_values = []
+            self._rebuild_view()
+
+        def _get_available_options(self):
+            from language_handler import get_translation
+            if self.mode == 'moreRoles':
+                existing = self.char_info.get('heart', {}).get('roles', {})
+                titles = get_translation('en', 'playbooks.bull.roles.titles') or {}
+                keys = ['defender', 'friend', 'listener', 'enabler']
+                return [(k, titles.get(k, k.capitalize())) for k in keys if not existing.get(k, False)], 2, 'Select up to 2 Bull roles'
+            elif self.mode == 'flares':
+                existing = self.char_info.get('flares', {})
+                names = get_translation('en', 'playbooks.nova.names') or {}
+                keys = ['storm', 'shield', 'constructs', 'moat', 'worship', 'move', 'boost', 'overcharge', 'elemental', 'snatch']
+                return [(k, names.get(k, k.capitalize())) for k in keys if not existing.get(k, False)], 3, 'Select up to 3 Nova flares'
+            else:  # resources
+                existing = self.char_info.get('mentor', {}).get('resources', {})
+                names = get_translation('en', 'playbooks.protege.resources') or {}
+                keys = ['base', 'vehicle', 'supercomputer', 'communicators', 'surveillance', 'identities', 'badges', 'chem', 'med', 'teleportal', 'weapon', 'security', 'robots']
+                return [(k, names.get(k, k.capitalize()).capitalize()) for k in keys if not existing.get(k, False)], 4, 'Select up to 4 mentor resources'
+
+        def _rebuild_view(self):
+            self.clear_items()
+            available, max_pick, placeholder = self._get_available_options()
+            if not available:
+                options = [discord.SelectOption(label='None remaining to unlock', value='none')]
+                max_vals = 1
+            else:
+                options = [
+                    discord.SelectOption(label=label[:100], value=key, default=(key in self.selected_values))
+                    for key, label in available[:25]
+                ]
+                max_vals = min(max_pick, len(options))
+
+            select = discord.ui.Select(
+                placeholder=placeholder,
+                options=options,
+                min_values=1,
+                max_values=max_vals,
+                custom_id=f'multipick_{self.mode}',
+                row=0,
+            )
+            select.callback = self.select_callback
+            self.add_item(select)
+
+            confirm_btn = discord.ui.Button(label='Confirm', style=discord.ButtonStyle.primary, custom_id='confirm', row=1)
+            confirm_btn.callback = self.confirm_callback
+            self.add_item(confirm_btn)
+
+            cancel_btn = discord.ui.Button(label='Cancel', style=discord.ButtonStyle.secondary, custom_id='cancel', row=1)
+            cancel_btn.callback = self.cancel_callback
+            self.add_item(cancel_btn)
+
+        async def select_callback(self, select_interaction: discord.Interaction):
+            if select_interaction.user.id != self.original_interaction.user.id:
+                await select_interaction.response.send_message('This menu is not for you.', ephemeral=True)
+                return
+            self.selected_values = [v for v in select_interaction.data['values'] if v != 'none']
+            self._rebuild_view()
+            await select_interaction.response.edit_message(view=self)
+
+        async def confirm_callback(self, button_interaction: discord.Interaction):
+            if button_interaction.user.id != self.original_interaction.user.id:
+                await button_interaction.response.send_message('This menu is not for you.', ephemeral=True)
+                return
+            if not self.selected_values:
+                await button_interaction.response.send_message('Please select at least one option first.', ephemeral=True)
+                return
+
+            from playbook_interactions import (
+                apply_more_roles_advancement,
+                apply_flares_advancement,
+                apply_resources_advancement,
+                toggle_advancement_slash,
+            )
+            appliers = {
+                'moreRoles': apply_more_roles_advancement,
+                'flares': apply_flares_advancement,
+                'resources': apply_resources_advancement,
+            }
+            public_result = appliers[self.mode](button_interaction, 'en', self.selected_values)
             toggle_result = toggle_advancement_slash(button_interaction, 'en', self.adv_key)
 
             await button_interaction.response.edit_message(content=f"{public_result}\nAdvancement marked as taken.", view=None, embed=None)
